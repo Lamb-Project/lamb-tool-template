@@ -2,10 +2,14 @@
 
 LTI launches happen inside an LMS iframe, where third-party-cookie rules
 make cookies unreliable. So a session token is accepted from three places,
-in order: the `tool_session` cookie, the `X-Session-Token` header, and a
-`?session=` query parameter. The token itself is 256 random bits stored
-server-side in SQLite — possession is authentication, nothing is encoded
-in it, and a restart does not log anyone out."""
+in order: the `X-Session-Token` header, a `?session=` query parameter, and the
+`tool_session` cookie. The explicit token goes first because the cookie is
+shared by every tab: with two activities open in one browser, the last launch
+overwrites it and the other tab would act as the wrong session.
+
+The token itself is 256 random bits stored server-side in SQLite — possession
+is authentication, nothing is encoded in it, and a restart does not log anyone
+out."""
 
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -35,9 +39,9 @@ def create_session(user_id: int, resource_link_id: str, consumer_guid: str,
 def resolve_session(request: Request):
     """Return the session row for this request, or raise 401."""
     token = (
-        request.cookies.get("tool_session")
-        or request.headers.get("X-Session-Token")
+        request.headers.get("X-Session-Token")
         or request.query_params.get("session")
+        or request.cookies.get("tool_session")
     )
     if not token:
         raise HTTPException(status_code=401, detail="No session — launch this tool from your LMS.")

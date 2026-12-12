@@ -115,6 +115,20 @@ with httpx.Client() as c:
     r = c.get(f"{BASE}/setup")
     check("no session -> 401", r.status_code == 401)
 
+# 9. An explicit token wins over the cookie. Two activities open in one browser share
+#    the `tool_session` cookie, so the last launch overwrites it; each tab must still
+#    act as its own session.
+with httpx.Client(follow_redirects=False) as c:
+    r = c.post(f"{BASE}/lti/launch", data=launch_params("Instructor"))
+    instructor = r.headers["location"].split("session=")[1]
+    r = c.post(f"{BASE}/lti/launch", data=launch_params("Learner", user_id="user-student"))
+    student = r.headers["location"].split("session=")[1]
+    cookie = {"Cookie": f"tool_session={student}"}  # what the browser now holds
+    r = c.get(f"{BASE}/setup?session={instructor}", headers=cookie)
+    check("?session= wins over cookie", r.status_code == 200)
+    r = c.get(f"{BASE}/setup", headers={**cookie, "X-Session-Token": instructor})
+    check("X-Session-Token wins over cookie", r.status_code == 200)
+
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)
